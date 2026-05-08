@@ -1,6 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const WIDGET_KEY = "pi-anthropic-usage";
+// 调试开关：true 时只显示原始 provider response（status + headers），不渲染 usage bar
+const DEBUG_RAW_RESPONSE = false;
 const BAR_WIDTH = 16;
 const BAR_FILLED = "▰";
 const BAR_EMPTY = "▱";
@@ -66,6 +68,18 @@ function renderSegment(label: string, utilStr?: string, resetStr?: string): stri
 export default function (pi: ExtensionAPI) {
   pi.on("after_provider_response", async (event, ctx) => {
     const headers = (event.headers ?? {}) as Record<string, string>;
+
+    let responseJson: string;
+    try {
+      responseJson = JSON.stringify({ status: event.status, headers: event.headers });
+    } catch {
+      responseJson = String(event);
+    }
+
+    if (DEBUG_RAW_RESPONSE) {
+      ctx.ui.setWidget(WIDGET_KEY, ["[provider response]", responseJson]);
+      return;
+    }
 
     const seg5h = renderSegment(
       "5h",
