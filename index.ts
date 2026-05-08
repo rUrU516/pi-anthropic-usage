@@ -1,13 +1,38 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const WIDGET_KEY = "pi-anthropic-usage";
-const BAR_WIDTH = 10;
+const BAR_WIDTH = 16;
+const BAR_FILLED = "▰";
+const BAR_EMPTY = "▱";
 
-// 把 0..1 的比例渲染成 █░ 进度条
+// ANSI 24-bit RGB 转义
+const RESET_FG = "\x1b[39m";
+function rgbFg(r: number, g: number, b: number): string {
+  return `\x1b[38;2;${r};${g};${b}m`;
+}
+
+// 位置 t ∈ [0, 1] 的渐变颜色：绿(0,255,0) → 黄(255,255,0) → 红(255,0,0)
+function gradientColor(t: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  const r = clamp(255 * 2 * t);          // 0→0.5： 0→255； 0.5→1： 保持 255
+  const g = clamp(255 * 2 * (1 - t));    // 0→0.5： 保持 255； 0.5→1： 255→0
+  return rgbFg(r, g, 0);
+}
+
+// 把 0..1 的比例渲染成带渐变色的 ▰▱ 进度条
 function makeBar(ratio: number, width: number): string {
   const clamped = Math.max(0, Math.min(1, ratio));
   const filled = Math.round(clamped * width);
-  return "█".repeat(filled) + "░".repeat(width - filled);
+  let out = "";
+  for (let i = 0; i < width; i++) {
+    if (i < filled) {
+      const t = width === 1 ? 0 : i / (width - 1);
+      out += gradientColor(t) + BAR_FILLED + RESET_FG;
+    } else {
+      out += BAR_EMPTY;
+    }
+  }
+  return out;
 }
 
 // 把秒数格式化成紧凑的 "5d23h" / "4h32m" / "45m" / "30s"
@@ -33,7 +58,9 @@ function renderSegment(label: string, utilStr?: string, resetStr?: string): stri
   const bar = makeBar(util, BAR_WIDTH);
   // pct 用 3 位空间右对齐（个/十/百位都对齐）
   const pctStr = `${pct}`.padStart(3, " ");
-  return `${label} ${bar} ${pctStr}% (${formatRemaining(reset - now)})`;
+  // 百分比用同一套渐变色，与 bar 右端色调一致
+  const pctColored = `${gradientColor(util)}${pctStr}%${RESET_FG}`;
+  return `${label} ${bar} ${pctColored} (${formatRemaining(reset - now)})`;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -54,7 +81,7 @@ export default function (pi: ExtensionAPI) {
     // 两段都拿不到 → 跳过，保留上一次显示
     if (!seg5h && !seg7d) return;
 
-    const line = [seg5h, seg7d].filter(Boolean).join("  │  ");
+    const line = [seg5h, seg7d].filter(Boolean).join("    ");
     ctx.ui.setWidget(WIDGET_KEY, [line]);
   });
 }
